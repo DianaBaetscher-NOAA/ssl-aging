@@ -1,0 +1,262 @@
+---
+title: "metadata"
+author: "diana baetscher"
+date: "2025-06-24"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r load-libraries}
+library(tidyverse)
+library(readxl)
+```
+
+## revision on 2026-07-22 in preparation for the manuscript ##
+
+We have two sequencing batches with SSL samples for this project. 
+The first batch was used to identify the 10 age-informative CpG sites on four amplicons
+and the second batch was then used to add samples to refine the clock estimate, but only included
+sequencing data from those four amplicons.
+
+Apparently there were duplicate samples in the first batch, but, unfortunately, all samples have unique identifiers, even duplicates.
+
+The only info we have is from Kelly Hastings:
+
+Batch 1... should be in the metadata .csv file `../data/Ejubatus_sample_metadata.csv`
+Batch 2 are the following:
+
+For the new batch - There are 6 more duplicates to be aware of - all collected in July 2024:
+X281 7/15/24 @ 20 (keep) - remove 37249 @ 19 
+X322 7/22/24 @ 20 (keep) - remove 37223 @ 18
+X453 7/15/24 @ 16 (keep?) - remove 37218 @ 14
+X471 7/16/24 @ 14 (remove?) - keep 37214 @ 12
+X528 7/22/24 @ 14 (remove?) - keep 37226 @ 12
+X609 7/21/24 @ 10 (remove) - keep 37221 @ 8
+
+```{r confirm-duplicates-in-first-batch-are-not-in-clock-calibration}
+meta_w_dups <- read_csv("../data/Ejubatus_sample_metadata.csv")
+
+# 9 duplicates should be removed.
+meta_w_dups %>%
+  filter(str_detect(Note, "duplicate"))
+  
+```
+Those 9 samples must be removed to leave 86 samples in the initial input, then 80 samples after filtering for NaN and the outlier carcass.
+```{r}
+#Read data 
+df = read.csv('../data/Data_3_CpG_scores_dr.csv')
+#kh adds: only 10 sites
+df <- df[, c(1:3,11,12,17,20,21,22,26,28,29,31)]
+#Remove rows that had any Nan
+df <- na.omit(df)
+```
+
+Batch 2 -- checking for duplicates.
+
+```{r}
+batch2 <- read_xlsx("../data/SSLage_upload_template_fieldValidation_updated.xlsx") %>%
+  rename(Equipment_Gear = EquipmentGear) %>%
+  rename(Sex = SexMorF) %>%
+  rename(AgeYRS = AgeYrs)
+  
+
+batch2 %>%
+  filter(CollectionYear == "2024")
+```
+Okay, it looks like we took Kelly's duplicates into consideration before doing the lab work for the batch 2 samples (thank goodness).
+
+```{r}
+batch2 %>%
+  filter(is.na(AgeYRS))
+```
+
+
+```{r}
+check <- read_xlsx("../data/SSLage_batch2_upload_template.xlsx")
+
+# dealing with weird formats
+check %>%
+  filter(str_detect(AlternateID, "SSL")) %>%
+  separate(AlternateID, into = c("sampleYear", "loc", "animal", "x")) %>%
+  mutate(animal = ifelse(animal == "SE", x, animal)) %>%
+  mutate()
+
+```
+
+```{r}
+batch2 %>%
+  group_by(EquipmentGear) %>%
+  tally()
+
+```
+
+
+Which samples were part of the first plate and thus the first batch for bisulfite conversion?
+```{r}
+batch1 <- read_csv("../data/Ejubatus_ABLG_export_20250506.csv")
+
+# are the animal IDs unique?
+dups <- batch1 %>%
+  filter(ExtractionPlate == "DNA0147") %>%
+  separate(AlternateID, into = c("altID", "animalID")) %>%
+  group_by(animalID) %>%
+  tally() %>%
+  filter(n > 1) 
+
+batch1 %>%
+  filter(ExtractionPlate == "DNA0147") %>%
+  separate(AlternateID, into = c("altID", "animalID")) %>%
+  inner_join(., dups) %>%
+  arrange(animalID) %>%
+  select(animalID, AgeYRS)
+```
+
+Total number of samples:
+```{r}
+# all samples used for epigenetic aging
+# including duplicates
+all_samples <- batch1 %>%
+  filter(ExtractionPlate == "DNA0147") %>%
+  mutate(batch = "batch1") %>%
+  bind_rows(., batch2) %>%
+  mutate(batch = ifelse(is.na(batch), "batch2", batch))
+
+all_samples %>%
+  group_by(Equipment_Gear) %>%
+  tally()
+
+# proportion of animals from different DPS
+all_samples %>%
+  group_by(Location1) %>%
+  tally()
+
+114/186
+
+all_samples %>%
+  group_by(Sex) %>%
+  tally()
+
+123/186
+
+# age range
+all_samples %>%
+  ggplot(aes(x = AgeYRS)) +
+  geom_histogram()
+
+all_samples %>%
+  filter(!is.na(AgeYRS)) %>%
+  arrange(AgeYRS) %>%
+  mutate(
+    age_class = case_when(
+      between(AgeYRS, 0, 4.9)   ~ 1,
+      between(AgeYRS, 5, 9.9)   ~ 2,
+      between(AgeYRS, 10, 14.9) ~ 3,
+      between(AgeYRS, 15, 19.9) ~ 4,
+      between(AgeYRS, 20, 25.9) ~ 5,
+      TRUE ~ NA_real_
+    )
+  ) %>%
+  group_by(age_class) %>%
+  tally() %>%
+  mutate(prop = n/sum(n))
+```
+95 samples + 91 samples were bisulfite-converted.
+
+```{r}
+186-9
+```
+
+
+
+
+###################################################
+
+### original metadata
+
+```{r load-batch1-data}
+# read in ADFG data
+meta <- readxl::read_xlsx("../data/ADFG_Steller_samples_DNAm_with_metadata.xlsx", sheet = "Sample List")
+```
+
+
+
+
+
+
+```{r summarize-samples-by-type-with-ages}
+meta %>%
+  filter(!Age == "ADULT" & Tissue != "Skin") %>%
+  group_by(Tissue) %>%
+  tally()
+
+
+```
+
+```{r}
+meta %>%
+  filter(Age == "ADULT")
+```
+
+
+```{r}
+m.num <- meta %>%
+  filter(!Age %in% c("ADULT", "SUBADULT", NA)) %>%
+  filter(Tissue == "Skin")
+
+m.num$Age <- as.numeric(m.num$Age)
+  
+  
+m.num %>%
+  #filter(Age < 5) %>%
+  ggplot(aes(x = Age)) +
+  geom_bar(stat = "count") +
+  theme_classic()
+
+
+```
+
+```{r}
+ meta %>%
+  filter(Age %in% c("ADULT", "SUBADULT", NA)) %>%
+  filter(Tissue == "Skin")
+```
+
+### Which samples have not been processed using the bisulfite-converted DNA ###
+
+```{r addl-samples}
+# read in ABLG data
+ablg <- read_csv("../data/Ejubatus_ABLG_export_20250506.csv")
+
+ablg_animals <- ablg %>%
+  separate(AlternateID, into = c("Label", "Animal"), sep = ";") %>%
+  filter(!is.na(ExtractionPlate))
+
+meta %>%
+  unite(4:5, col = "AlternateID", sep = ";", remove = F) %>%
+  anti_join(., ablg, by = "AlternateID") %>%
+  filter(Label != "EMPTY") %>%
+  filter(Tissue == "Skin")
+
+```
+
+
+```{r}
+meta %>%
+  filter(Tissue == "Skin") %>%
+  filter(Label != "EMPTY") %>%
+  group_by(Label) %>%
+  tally()
+
+# of those, which ones have we already tested?
+
+meta %>%
+  anti_join(., ablg_animals, by = "Label") %>%
+  filter(Label != "EMPTY") %>%
+  #filter(!Age %in% c("ADULT", "SUBADULT")) %>%
+  filter(Tissue == "Skin")
+```
+

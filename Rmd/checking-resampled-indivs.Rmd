@@ -1,0 +1,144 @@
+---
+title: "checking-resampled-indivs"
+author: "diana baetscher"
+date: "2026-09-25"
+output: html_document
+---
+
+Looking at the 9 samples that were sequenced 2x in the first sequencing batch and evaluating their ages based on the clock...
+
+```{r load-libraries}
+library(tidyverse)
+
+```
+
+
+```{r figure-out-which-duplicates-were-removed}
+# here are the results used for the final clock
+# that includes 86 samples (duplicates removed)
+cpg_df1 <- read_csv('../data/Data_3_CpG_scores_dr.csv')
+
+# the original file with all 95 is this one
+cpg_df95 <- read_csv("../Simon_SSL_bioinformatics_July2026/Data_3_CpG_scores.csv")
+
+# these are the nine duplicates that were removed
+cpg_df95 %>%
+  anti_join(cpg_df1)
+
+```
+
+But I need to get the unique identifier so that I can figure out the age of the duplicate sample for each animal:
+
+```{r}
+meta_w_dups <- read_csv("../data/Ejubatus_sample_metadata.csv") %>%
+  separate(AlternateID, into = c("id", "animal"), remove = F)
+
+# 9 duplicates should be removed.
+ids_to_test <- meta_w_dups %>%
+  filter(str_detect(Note, "duplicate")) %>%
+  select(animal) %>%
+  left_join(., meta_w_dups, by = "animal") %>%
+  arrange(animal) %>%
+  unique() %>%
+  select(animal, AgeYRS, Sex) %>%
+  mutate(rank = row_number(AgeYRS), .by = animal) %>%
+  pivot_wider(names_from = rank, values_from = AgeYRS) %>%
+  mutate(age_diff = `2`-`1`) %>%
+  filter(age_diff > 1.5) %>%
+  select(animal)
+
+ids_to_test
+```
+Most of these resampled individuals are within 1 year (which is less than the expected error).
+
+I'll do a quick trial with one or two individuals that are separated by 3 years (if I can figure out what line they are on in the CpG ratio output).
+
+
+```{r read-in-model-coefficients}
+# model coefficients
+cpg_sites <- readxl::read_xlsx("~/Documents/Manuscripts/SSLepigeneticClock/Manuscript_tables.xlsx", sheet = "Model_coefficients")
+
+```
+
+```{r}
+# test_data <- cpg_df95 %>%
+#   filter(Sex == "F" & Age == "11.1") %>%
+#   pivot_longer(3:length(cpg_df95), names_to = "cpg", values_to = "beta") %>%
+#   mutate(`CpG site` = str_replace(cpg, "_ratio", ""))
+#   
+# cpg_sites %>%
+#   left_join(., test_data) %>%
+#   mutate(tmp = ifelse(is.na(beta), `Model coefficient`,`Model coefficient`*beta)) %>%
+#   summarise(est_age = sum(tmp, na.rm = TRUE)) %>%
+#   mutate(age = 11.1, age_diff = )
+  
+```
+
+```{r test-all-samples}
+resamples_to_test <- meta_w_dups %>%
+  filter(str_detect(Note, "duplicate")) %>%
+  select(animal) %>%
+  left_join(., meta_w_dups, by = "animal") %>%
+  arrange(animal) %>%
+  unique() %>%
+  select(animal, AgeYRS, Sex, Note) %>%
+  #inner_join(ids_to_test) %>%
+  filter(!is.na(Note))
+
+```
+The major question is, what's the order of the data in `Data_3_CpG_scores.csv`?
+
+Looks like the samples are in the order from the metadata
+Go ahead and grab metadata and bind it to the CpG beta ratios
+```{r get-sample-order-from-metadata-and-estimate-age-from-model}
+cpg_data_w_ids <- meta_w_dups %>%
+  select(animal, AgeYRS) %>%
+  bind_cols(., cpg_df95) %>%
+  #filter(AgeYRS != Age) # these all match. Adding confidence.
+  select(-AgeYRS)
+
+# just the animals of interest to test
+beta_values_for_resampled <- cpg_data_w_ids %>%
+  inner_join(., resamples_to_test, by = c("animal", "Sex", "Age" = "AgeYRS")) %>%
+  select(-Note) %>%
+  pivot_longer(4:length(cpg_data_w_ids), names_to = "CpG site", values_to = "beta") %>%
+  mutate(`CpG site` = str_replace(`CpG site`, "_ratio", "")) %>%
+  inner_join(., cpg_sites) %>% 
+# now add on the model coefficients
+  mutate(tmp = `Model coefficient`*beta) %>%
+  group_by(animal, Age) %>%
+  summarise(est_age = sum(tmp, na.rm = TRUE)-9.529106) %>% # tack on y-intercept here
+  mutate(age_diff = est_age-Age)
+  
+
+beta_values_for_resampled %>%
+  left_join(., cpg_data_w_ids) %>%
+  ggplot(aes(x = Age, y = est_age, color = Sex)) +
+  geom_point() +
+  geom_abline(intercept = 0, slope = 1, color = "gray", linetype = "dashed") +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 8),
+    legend.title = element_text(size = 8),
+    legend.text = element_text(size = 7),        # Shrink labels font
+    legend.key.size = unit(0.4, "cm")            # Shrink key boxes (width & height)
+  ) +
+  labs(
+    y = "Estimated age",
+    x = "Chronological age"
+  ) +
+  scale_y_continuous(limits = c(0,20), expand = c(0,0)) +
+  scale_x_continuous(limits = c(0,20), expand = c(0,0))
+
+ggsave("outputs/hold_out_samples.png", width = 3.5, height = 2.5)
+  
+```
+
+
+```{r}
+beta_values_for_resampled %>%
+  filter(Age >9.9 & Age < 16) %>%
+  ungroup() %>%
+  summarise(mean(abs(age_diff)))
+```
+
