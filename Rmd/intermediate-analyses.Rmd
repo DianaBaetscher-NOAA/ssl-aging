@@ -1,0 +1,279 @@
+---
+title: "intermediate-analyses"
+author: "diana baetscher"
+date: "2026-07-28"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+I'm trying to put the pieces together from Simon's analysis and there's a gap from the python scripts to the .csv files with CpG sites for model testing.
+
+I'm using this Rmd to fill in some of those gaps for describing the methods and results in the manuscript.
+
+This uses data from the `SSL_report_data_archive`
+
+```{r libraries}
+library(tidyverse)
+library(readxl)
+
+# the format here is wonky because not every marker is genotyped in every sample
+data1 <- read_csv("../Kelly_Supplemental Data provided with report/Data_1_CpG_counts.csv")
+
+cpg_read_data <- data1 %>%
+  separate(Sample, into = c("sample", "locus", "miseqID")) %>%
+  select(-miseqID) %>%
+  pivot_longer(3:length(data1), names_to = "CpG_site", values_to = "reads") %>%
+  select(-`...94`) %>%
+  separate(CpG_site, into = c("marker", "site", "status")) %>%
+  mutate(locus = ifelse(locus == "SLC", "SLC12A5", locus)) %>%
+  mutate(locus = ifelse(locus == "LOC1139", "LOC113925434", locus)) %>%
+   mutate(locus = ifelse(locus == "MDGA", "MDGA2", locus)) %>%
+  filter(locus == marker) # remove entries where the locus does not match the CpG site marker
+  
+```
+
+```{r}
+# what's the distribution of reads per locus/sample?
+cpg_read_data %>%
+  group_by(sample, locus, site) %>%
+  summarise(total_reads_per_site = sum(reads)) %>%
+  unite(2:3, col = "CpG_site", remove = F) %>%
+  ggplot(aes(x = reorder(sample, total_reads_per_site), y = reorder(CpG_site, total_reads_per_site), fill = log10(total_reads_per_site))) +
+  geom_tile() +
+  theme(
+    axis.text.x = element_text(angle = 90)
+  )
+
+```
+I'm a little surprised that there are sites in the same amplicon with different numbers of reads, when I would expect the number of reads to be on a per-amplicon basis within each sample.
+
+It also looks like many of the CpG sites from the initial analysis that had 0 reads were dropped and not part of the 31 sites considered.
+
+```{r}
+# total reads per indiv
+cpg_read_data %>%
+  group_by(sample) %>%
+  summarise(total_reads = sum(reads)) %>%
+  arrange(total_reads)
+
+```
+
+
+```{r}
+cpg_read_data %>%
+  select(locus) %>%
+  unique()
+```
+
+
+```{r}
+# are there sites that had no reads across all samples?
+reads_by_site <- cpg_read_data %>%
+  group_by(sample, locus, site) %>%
+  summarise(total_reads_per_site = sum(reads)) %>%
+  unite(2:3, col = "CpG_site", remove = F) %>%
+  group_by(CpG_site) %>%
+  summarise(reads_by_site = sum(total_reads_per_site)) 
+
+# no reads
+sites_w_no_reads <- reads_by_site %>%
+  filter(reads_by_site == 0)
+
+sites_w_no_reads
+```
+Ok, so first off, 10 of the 46 putative CpG sites had no reads across all samples. Those can be removed, leaving 36 CpG sites for evaluation.
+(Now I'm wondering if the CpG sites with no reads were mistakenly identified or something?)
+
+```{r}
+# of the remaining sites, were there some with very few reads?
+reads_by_site %>%
+  anti_join(., sites_w_no_reads) %>%
+  filter(reads_by_site < 1000)
+
+
+```
+Additionally, these four sites had < 1000 reads across all samples, which represents what on average per sample?
+```{r}
+cpg_read_data %>%
+  group_by(sample, locus, site) %>%
+  summarise(total_reads_per_site = sum(reads)) %>%
+  unite(2:3, col = "CpG_site", remove = T) %>%
+  group_by(sample, CpG_site) %>%
+  summarise(mean = mean(total_reads_per_site)) %>%
+  anti_join(., sites_w_no_reads) %>%
+  # group_by(CpG_site) %>%
+  # summarise(mean = mean(mean)) %>%
+  # arrange(mean)
+  ggplot(aes(x = sample, y = CpG_site, fill = log10(mean))) +
+    geom_tile() +
+   theme(
+    axis.text.x = element_text(angle = 90)
+  )
+  
+
+```
+Mean number of reads per CpG site?
+```{r}
+cpg_read_data %>%
+  group_by(sample, locus, site) %>%
+  summarise(total_reads_per_site = sum(reads)) %>%
+  unite(2:3, col = "CpG_site", remove = F) %>%
+  anti_join(., sites_w_no_reads) %>%
+  ungroup() %>%
+  group_by(CpG_site) %>%
+  summarise(mean_reads = mean(total_reads_per_site)) %>%
+  arrange(mean_reads)
+
+```
+```{r}
+# total reads overall
+cpg_read_data %>%
+  group_by(sample, locus) %>%
+  summarise(reads_per_locus = sum(reads)) %>%
+  ungroup %>%
+  group_by(locus) %>%
+  summarise(mean = mean(reads_per_locus)) %>%
+  arrange(mean)
+
+```
+The reads across CpG sites in the same amplicon are not additive.
+
+
+```{r}
+# how many sites per amplicon?
+cpg_read_data %>%
+  group_by(sample, locus, site) %>%
+  summarise(total_reads_per_site = sum(reads)) %>%
+  unite(2:3, col = "CpG_site", remove = F) %>%
+  anti_join(., sites_w_no_reads) %>%
+  ungroup() %>%
+  select(locus, site) %>%
+  unique() %>%
+  group_by(locus) %>%
+  tally() %>%
+  arrange(n)
+  
+```
+But from 36 to 31, there should be one more CpG site that was dropped.
+
+Which ones are in the manuscript table and which aren't?
+```{r}
+amplicon_list <- read_xlsx("../data/SSL_aging_metadata_manuscript.xlsx", sheet = "Table2_ampliconList")
+
+amplicon_sites <- amplicon_list %>%
+  separate(Amplicon, into = c("marker", "fate"), sep = " - ") %>%
+  unite(1,3, col = "CpG_site")
+```
+
+```{r}
+amplicon_sites %>%
+  filter(is.na(fate)) %>%
+  filter(`Age correlation` > 0.5) %>%
+  filter(!str_detect(`Rank age correlation and notes`, "AIC")) %>%
+  select(CpG_site, `Age correlation`) %>%
+  write_csv("outputs/final_CpG_sites.csv")
+
+```
+
+
+```{r sites-to-drop-from-table}
+sites_to_drop <- reads_by_site %>%
+  anti_join(., sites_w_no_reads) %>%
+  full_join(., amplicon_sites) %>%
+  filter(is.na(`Age correlation`))
+```
+The four lowest read depth, but then what's going on with LOC113925434_64?
+
+```{r}
+reads_by_site %>%
+  arrange(desc(reads_by_site))
+```
+It's in the middle in terms of depth, but maybe drop-out by sample?
+
+```{r}
+cpg_read_data %>%
+  filter(locus == "LOC113925434" &
+           site == "64") %>%
+  group_by(sample) %>%
+  pivot_wider(names_from = status, values_from = reads) %>%
+  mutate(ratio = meth/unmeth) %>%
+  ggplot(aes(x = sample, y = ratio)) +
+  geom_point()
+
+```
+So then for comparison, look at a different site in the same locus.
+
+```{r}
+cpg_read_data %>%
+  filter(locus == "LOC113925434" &
+           site == "50") %>%
+  group_by(sample) %>%
+  pivot_wider(names_from = status, values_from = reads) %>%
+  mutate(ratio = meth/unmeth) %>%
+  ggplot(aes(x = sample, y = ratio)) +
+  geom_point()
+
+
+```
+I guess I don't understand why that site was dropped before evaluating it for age correlation.
+But at least the rest of the data match up.
+
+```{r data-to-continue-analysis}
+data1_cleaned <- cpg_read_data %>%
+  unite(3:4, col = "CpG_site", remove = T) %>%
+  anti_join(., sites_w_no_reads) %>%
+  # remove sites with < 1000 reads total
+  anti_join(., sites_to_drop) %>%
+  group_by(sample, CpG_site) %>%
+  mutate(total_reads = sum(reads))
+  
+data1_cleaned %>%
+  #filter(total_reads < 100) %>%
+  select(sample, CpG_site, total_reads) %>%
+  unique()
+```
+Still not clear for how many samples, the ratio was actually imputed (although it looks like the threshold was 100 reads based on the python script.)
+--need to ask Simon here.
+
+```{r}
+95/2945
+```
+
+
+```{r}
+# how many samples in the datasheet?
+cpg_read_data %>%
+  select(sample) %>%
+  unique()
+```
+
+
+Ok, now the question is, how many sites were imputed?
+Looking at the python script, it seems that any CpG site with <100 combined reads was likely imputed.
+```{r}
+# sites with <100 combined reads
+data1_cleaned
+
+```
+
+
+I should be able to figure it out manually by looking at how much missing data remains after winnowing the dataset down to 31 CpG sites.
+
+It seems like maybe values were imputed only when they were otherwise NaN?
+Was this implemented on a per-CpG sites basis or if there were 0 methylated reads, but some unmethylated reads, was it implemented based on just one methylation status?
+
+
+```{r}
+data2_scores <- read_csv("../SSL_report_data_archive/Data_2_CpG_scores.csv")
+
+data2_scores
+```
+
+```{r}
+data3_scores <- read_csv("../SSL_report_data_archive/Data_3_CpG_scores.csv")
+
+```
+

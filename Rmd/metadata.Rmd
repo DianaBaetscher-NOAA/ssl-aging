@@ -260,3 +260,119 @@ meta %>%
   filter(Tissue == "Skin")
 ```
 
+### Trying to account for all samples
+
+```{r}
+m1 <- read_xlsx("../data/SSL_aging_metadata_manuscript.xlsx")
+
+m1
+```
+
+batch 2
+```{r}
+b2 <- read_xlsx("../data/SSLage_batch2_upload_template.xlsx")
+
+b2
+```
+
+full metadata from kelly, trying to figure out which samples are new from Jamie's scrounging
+
+```{r}
+
+mfull <- read_xlsx("../data/ADFG_Steller_samples_DNAm_with_metadata.xlsx", sheet = "Sample List")
+
+samples_from_kelly <- mfull %>%
+  filter(!str_detect(Box, "ARCHIVE")) %>% # not the "archive samples"
+  filter(str_detect(Box, "Skin")) %>% # just the skin tissue samples
+  filter(Label != "EMPTY") # some of the samples were empty?
+
+# batch 2 samples
+# some of which are from kelly's original set
+kelly_samples_in_batch2 <- b2 %>%
+  inner_join(., samples_from_kelly, by = c("AlternateID" = "Label"))
+
+# batch 2 samples not from kelly
+b2 %>%
+  anti_join(., kelly_samples_in_batch2) %>%
+  select(AgeYrs, ABLG, AlternateID)
+
+```
+57 "new" samples in batch 2.
+All of those have ages.
+
+```{r}
+kelly_samples_in_batch2 %>%
+  select(AgeYrs, ABLG, AlternateID) %>%
+  filter(is.na(AgeYrs))
+
+```
+
+```{r methylation-score-data-from-batch2}
+df2 <- read_xlsx("../data/ssl-age_metadata_batch2_scores.xlsx") %>%
+  mutate(Age = as.numeric(Age)) %>%
+  mutate(across(4:25, as.numeric)) %>%
+  filter(Location1 != "NA") # remove controls
+
+df2 %>%
+  filter(is.na(Age))
+
+# add ids to the methylation data
+df2_w_ids <- b2 %>%
+  select(ABLG, AlternateID, AgeYrs) %>%
+  bind_cols(df2)
+```
+
+
+```{r load-cpg-sites}
+cpg_sites <- read_csv("outputs/final_CpG_sites.csv")
+
+tmp1 <- cpg_sites %>%
+  arrange(desc(`Age correlation`)) %>%
+  mutate(CpG = paste0(CpG_site,"_ratio")) %>%
+  select(CpG)
+```
+
+```{r select-just-the-relevant-cpg-sites-for-the-clock}
+tmp2 <- df2_w_ids %>%
+  filter(!is.na(Age)) %>%
+  ungroup() %>%
+  select(1, 7:length(df2_w_ids)) 
+
+# select the CpG sites
+tmp2 %>%
+  pivot_longer(2:length(tmp2), names_to = "CpG", values_to = "beta") %>%
+  inner_join(., tmp1) %>%
+  filter(beta == "NaN") %>% # any occurrence of NA for missing data
+  select(ABLG) %>%
+  unique()
+
+```
+28 samples with missing data.
+
+Ok, great. I've tracked that down.
+
+Now, put metadata together for batch 1 and batch 2
+
+```{r}
+b1 <- read_csv("../data/Ejubatus_sample_metadata.csv")
+
+b1.1 <- b1 %>%
+  select(ABLG, AlternateID, CollectionYear, CollectionMonth, CollectionDay, DPS, AgeYRS, Sex, Equipment_Gear, Note)  %>%
+  rename(EquipmentGear = Equipment_Gear, AgeYrs = AgeYRS) %>%
+  mutate(SequencingBatch = 1)
+```
+
+```{r}
+# even the metadata headers are inconsistent...
+b2.1 <- b2 %>%
+  select(ABLG, AlternateID, CollectionYear, CollectionMonth, CollectionDay, Location1, AgeYrs, SexMorF, EquipmentGear) %>%
+  rename(Sex = SexMorF, DPS = Location1) %>%
+  mutate(SequencingBatch = 2)
+
+# combine batches
+b1.1 %>%
+  bind_rows(b2.1) %>%
+  unique() %>%
+  write_csv("outputs/SSL_aging_manuscript_metadata_20261009.csv")
+```
+
