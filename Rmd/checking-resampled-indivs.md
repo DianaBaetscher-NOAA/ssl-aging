@@ -148,7 +148,7 @@ output).
 
 ``` r
 # model coefficients
-cpg_sites <- readxl::read_xlsx("~/Documents/Manuscripts/SSLepigeneticClock/SSL_epigenetic_clock_manuscript_tables.xlsx", sheet = "Model_coefficients")
+cpg_sites <- readxl::read_xlsx("../data/SSL_epigenetic_clock_manuscript_tables.xlsx", sheet = "Model_coefficients")
 ```
 
 ``` r
