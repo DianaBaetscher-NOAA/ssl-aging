@@ -3,7 +3,7 @@ library(tidyverse)
 #library(ggpmisc)
 
 #Read data 
-df = read.csv('Data_3_CpG_scores_dr.csv')
+df = read.csv('data/Data_3_CpG_scores_dr.csv')
 #kh adds: only 10 sites
 df <- df[, c(1:3,11,12,17,20,21,22,26,28,29,31)]
 #Remove rows that had any Nan
@@ -41,11 +41,15 @@ modelp3=lm(formula=predictions~Age+Sex)
 AIC(modelp,modelp2, modelp3)
 
 #Plotting for multiple linear regression
-pdata<-data.frame(Age,predictions)
-plot1<-ggplot(pdata,aes(y=predictions,x=Age, color=Sex))+geom_smooth(method="lm", fill = NA)+
-  geom_point(shape=1, size=4)+xlab('Known age')+ylab('Predicted age')+
+pdata <- data.frame(Age,predictions)
+plot1 <- ggplot(pdata, aes(y=predictions,x=Age, color=Sex)) + 
+  geom_smooth(method="lm", fill = NA) +
+  geom_point(shape=1, size=4) +
+  xlab('Known age') +
+  ylab('Predicted age') +
   #stat_poly_eq(formula = y ~ x, aes(label = after_stat(eq.label))) +
-  xlim(4, 26)+ylim(4, 26) +
+  xlim(4, 26) +
+  ylim(4, 26) +
   scale_color_manual(values = c("F" = "darkred", "M" = "blue")) +
   theme(axis.title = element_text(size = 12)) +
   theme(axis.text.x = element_text(size = 10), axis.text.y = element_text(size = 10))+

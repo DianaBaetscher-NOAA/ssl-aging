@@ -2,7 +2,7 @@
 title: "SSL-clock-both-batches"
 author: "diana baetscher"
 date: "2026-07-21"
-output: html_document
+output: github_document
 ---
 
 ## data analysis used for the final clock in the mansucript.
@@ -600,7 +600,7 @@ ggsave("outputs/SSL_samples_in_final_clock.png", width = 5, height = 3)
 
 ```{r look-at-DNAm-by-CpG-site-loc-within-amplicons}
 # highlight which CpG sites were retained in the final clock
-amplicon_sites <- read_xlsx("../data/SSL_aging_metadata_manuscript.xlsx", sheet = "CpG_sites")
+amplicon_sites <- read_xlsx("../data/SSL_aging_metadata_manuscript.xlsx", sheet = "Table2_CpG_sites")
 
 amplicon_sites %>%
   ggplot(aes(x = Site, y = `Age correlation (Pearson’s r)`, color = Outcome, shape = Outcome)) +

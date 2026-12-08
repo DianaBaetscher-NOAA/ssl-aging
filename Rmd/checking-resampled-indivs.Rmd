@@ -2,7 +2,7 @@
 title: "checking-resampled-indivs"
 author: "diana baetscher"
 date: "2026-09-25"
-output: html_document
+output: github_document
 ---
 
 Looking at the 9 samples that were sequenced 2x in the first sequencing batch and evaluating their ages based on the clock...
@@ -56,7 +56,7 @@ I'll do a quick trial with one or two individuals that are separated by 3 years 
 
 ```{r read-in-model-coefficients}
 # model coefficients
-cpg_sites <- readxl::read_xlsx("~/Documents/Manuscripts/SSLepigeneticClock/Manuscript_tables.xlsx", sheet = "Model_coefficients")
+cpg_sites <- readxl::read_xlsx("~/Documents/Manuscripts/SSLepigeneticClock/SSL_epigenetic_clock_manuscript_tables.xlsx", sheet = "Model_coefficients")
 
 ```
 
