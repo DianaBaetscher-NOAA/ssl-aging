@@ -9,10 +9,10 @@ output: github_document
 
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE)
 ```
 
-Finally getting around to combining data from sequencing batch 1 (2025, which was used for the NPRB final report) and sequencing batch 2 (2026, which was initiated by Jamie and Linnea to look at data from remaining SSL samples).
+Combining data from sequencing batch 1 (2025, which was used for the NPRB final report) and sequencing batch 2 (2026, which was initiated by Jamie and Linnea to look at data from remaining SSL samples).
 
 Jamie formatted the output from batch 2 that Simon sent via email so that it matches the input for batch 1. For samples with age information and not too many missing loci, we'll add those to the clock model. Then, we can use the samples without age info as test cases for age assignment.
 
